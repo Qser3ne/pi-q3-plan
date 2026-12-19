@@ -23,13 +23,19 @@ test("loadPlanConfig defaults to inherit when config file is missing or invalid"
   assert.deepEqual(loadPlanConfig(dir), { planThinkingLevel: "inherit" });
 });
 
-test("savePlanConfig persists and reloads valid settings", (t) => {
+test("savePlanConfig persists, merges fields without clobbering planDir, and reloads valid settings", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pi-q3-plan-cfg-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
-  const saved = savePlanConfig({ planThinkingLevel: "high" }, dir);
-  assert.deepEqual(saved, { planThinkingLevel: "high" });
-  assert.deepEqual(loadPlanConfig(dir), { planThinkingLevel: "high" });
+  const saved = savePlanConfig({ planThinkingLevel: "high", planDir: ".pi/plans" }, dir);
+  assert.deepEqual(saved, { planThinkingLevel: "high", planDir: ".pi/plans" });
+  assert.deepEqual(loadPlanConfig(dir), { planThinkingLevel: "high", planDir: ".pi/plans" });
+
+  // Updating only planThinkingLevel preserves planDir
+  const updated = savePlanConfig({ planThinkingLevel: "medium" }, dir);
+  assert.deepEqual(updated, { planThinkingLevel: "medium", planDir: ".pi/plans" });
+  assert.deepEqual(loadPlanConfig(dir), { planThinkingLevel: "medium", planDir: ".pi/plans" });
+
   assert.equal(isValidPlanThinkingSetting("inherit"), true);
   assert.equal(isValidPlanThinkingSetting("max"), true);
   assert.equal(isValidPlanThinkingSetting("ultra"), false);

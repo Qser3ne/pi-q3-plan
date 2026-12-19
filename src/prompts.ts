@@ -97,6 +97,10 @@ Your active mode changes only when new developer instructions with a different \
 
 export const IMPLEMENT_PLAN_MESSAGE = "Implement the plan.";
 
-export function buildFreshImplementPrompt(planText: string): string {
-  return `Implement the following approved plan:\n\n${planText.trim()}`;
+export function buildFreshImplementPrompt(planText: string, planPath?: string): string {
+  const body = planText.trim();
+  if (planPath) {
+    return `Implement the approved plan saved at \`${planPath}\`:\n\n${body}`;
+  }
+  return `Implement the following approved plan:\n\n${body}`;
 }

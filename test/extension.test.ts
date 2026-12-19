@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -360,11 +360,35 @@ test("agent_settled approval choice 'implement-fresh' hands off to fresh Default
     { type: "thinking_level_change", thinkingLevel: "max" },
   ]);
   assert.equal(call.freshUserMessages.length, 1);
+
+  const savedFiles = readdirSync(join(dir, "plans"));
+  assert.equal(savedFiles.length, 1);
+  const savedFilePath = join(dir, "plans", savedFiles[0]!);
+  assert.equal(readFileSync(savedFilePath, "utf8"), "# Fresh Plan\n- Step A\n");
+  assert.ok(call.freshUserMessages[0]!.includes(savedFilePath));
   assert.ok(call.freshUserMessages[0]!.includes("# Fresh Plan\n- Step A"));
 
   // Stray manual invocation with no pending handoff is a safe no-op
   await h.runCommand("plan", "__implement_fresh");
   assert.equal(h.newSessionCalls.length, 1);
+});
+
+test("headless print mode still persists proposed_plan .md file without prompting UI", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-q3-plan-ext-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const h = createHarness({ agentDir: dir, mode: "print", planFlag: true });
+  await h.fire("session_start", { reason: "startup" });
+  h.pushAssistantMessage("p1", "<proposed_plan>\n# Headless Plan\n\n- Check\n</proposed_plan>");
+  await h.fire("agent_settled", { aborted: false });
+
+  assert.equal(h.getApprovalPromptCount(), 0);
+  const savedFiles = readdirSync(join(dir, "plans"));
+  assert.equal(savedFiles.length, 1);
+  assert.equal(
+    readFileSync(join(dir, "plans", savedFiles[0]!), "utf8"),
+    "# Headless Plan\n\n- Check\n",
+  );
 });
 
 test("agent_settled ignores aborted turns, non-stop turns, duplicate entries, and 'stay' keeps Plan mode", async (t) => {

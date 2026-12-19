@@ -12,6 +12,7 @@ Codex-faithful Plan Mode extension for [Pi](https://pi.dev).
   1. `Yes, implement this plan` — Switch to Default and start coding in the current session
   2. `Yes, clear context and implement` — Open a fresh session in Default mode with the approved plan
   3. `No, stay in Plan mode` — Continue planning with the model
+- **Automatic `.md` plan persistence**: Whenever a complete `<proposed_plan>` is produced, it is automatically saved as a timestamped Markdown file under `~/.pi/agent/plans/` (configurable via `planDir`), displayed in the approval sheet, and referenced during fresh-session handoffs.
 - **Optional independent Plan thinking level** (`~/.pi/agent/pi-q3-plan.json`), automatically applied on entering Plan mode and restored on exit.
 
 ## Installation
@@ -46,11 +47,13 @@ pi -e ./pi-q3-plan
 
 ```json
 {
-  "planThinkingLevel": "inherit"
+  "planThinkingLevel": "inherit",
+  "planDir": "~/.pi/agent/plans"
 }
 ```
 
-Set `"planThinkingLevel"` to any supported level (for example `"high"`) to automatically switch thinking effort when entering Plan mode and restore the previous level when exiting.
+- `planThinkingLevel`: Set to any supported level (for example `"high"`) to automatically switch thinking effort when entering Plan mode and restore the previous level when exiting. Defaults to `"inherit"`.
+- `planDir`: Optional directory for saved `.md` plan documents (supports `~/` and project-relative paths such as `.pi/plans`). Defaults to `~/.pi/agent/plans`. Each proposed plan is saved as `<YYYY-MM-DD_HH-mm-ss>-<slug>.md` without overwriting prior revisions.
 
 ## Development
 

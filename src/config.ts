@@ -16,6 +16,12 @@ export function isValidPlanThinkingSetting(value: unknown): value is PlanThinkin
   return typeof value === "string" && (PLAN_THINKING_SETTINGS as readonly string[]).includes(value);
 }
 
+function normalizePlanDir(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function resolveConfigPath(agentDir: string = getAgentDir()): string {
   return join(agentDir, CONFIG_FILENAME);
 }
@@ -28,21 +34,41 @@ export function loadPlanConfig(agentDir: string = getAgentDir()): PlanConfig {
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       return { ...DEFAULT_PLAN_CONFIG };
     }
-    const candidate = (parsed as Record<string, unknown>).planThinkingLevel;
-    return {
+    const record = parsed as Record<string, unknown>;
+    const candidate = record.planThinkingLevel;
+    const planDir = normalizePlanDir(record.planDir);
+    const config: PlanConfig = {
       planThinkingLevel: isValidPlanThinkingSetting(candidate) ? candidate : "inherit",
     };
+    if (planDir !== undefined) {
+      config.planDir = planDir;
+    }
+    return config;
   } catch {
     return { ...DEFAULT_PLAN_CONFIG };
   }
 }
 
-export function savePlanConfig(config: PlanConfig, agentDir: string = getAgentDir()): PlanConfig {
+export function savePlanConfig(
+  patch: Partial<PlanConfig>,
+  agentDir: string = getAgentDir(),
+): PlanConfig {
+  const existing = loadPlanConfig(agentDir);
+  const mergedThinking =
+    patch.planThinkingLevel !== undefined
+      ? isValidPlanThinkingSetting(patch.planThinkingLevel)
+        ? patch.planThinkingLevel
+        : "inherit"
+      : existing.planThinkingLevel;
+
+  const mergedPlanDir =
+    "planDir" in patch ? normalizePlanDir(patch.planDir) : existing.planDir;
+
   const normalized: PlanConfig = {
-    planThinkingLevel: isValidPlanThinkingSetting(config.planThinkingLevel)
-      ? config.planThinkingLevel
-      : "inherit",
+    planThinkingLevel: mergedThinking,
+    ...(mergedPlanDir !== undefined ? { planDir: mergedPlanDir } : {}),
   };
+
   const filePath = resolveConfigPath(agentDir);
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, `${JSON.stringify(normalized, null, 2)}\n`, "utf8");

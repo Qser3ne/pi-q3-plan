@@ -38,23 +38,30 @@ export const APPROVAL_OPTIONS: readonly ApprovalOption[] = [
   },
 ] as const;
 
+export interface PlanApprovalOptions {
+  savedPlanPath?: string;
+}
+
 export class PlanApprovalComponent implements Component {
   private selectedIndex = 0;
   private readonly tui: TUI;
   private readonly theme: Theme;
   private readonly keybindings: KeybindingsManager;
   private readonly done: (choice: ApprovalChoice) => void;
+  private readonly savedPlanPath?: string;
 
   constructor(
     tui: TUI,
     theme: Theme,
     keybindings: KeybindingsManager,
     done: (choice: ApprovalChoice) => void,
+    options: PlanApprovalOptions = {},
   ) {
     this.tui = tui;
     this.theme = theme;
     this.keybindings = keybindings;
     this.done = done;
+    this.savedPlanPath = options.savedPlanPath;
   }
 
   getSelectedIndex(): number {
@@ -67,8 +74,13 @@ export class PlanApprovalComponent implements Component {
     const lines: string[] = [
       rule,
       truncateToWidth(this.theme.bold(this.theme.fg("accent", APPROVAL_TITLE)), safeWidth),
-      "",
     ];
+
+    if (this.savedPlanPath) {
+      lines.push(truncateToWidth(this.theme.fg("dim", `Saved: ${this.savedPlanPath}`), safeWidth));
+    }
+
+    lines.push("");
 
     for (let i = 0; i < APPROVAL_OPTIONS.length; i++) {
       const option = APPROVAL_OPTIONS[i]!;
@@ -149,20 +161,27 @@ export class PlanApprovalComponent implements Component {
   invalidate(): void {}
 }
 
-export async function promptPlanApproval(ctx: ExtensionContext): Promise<ApprovalChoice> {
+export async function promptPlanApproval(
+  ctx: ExtensionContext,
+  options: PlanApprovalOptions = {},
+): Promise<ApprovalChoice> {
   if (!ctx.hasUI) {
     return "stay";
   }
 
   if (ctx.mode === "tui") {
     const result = await ctx.ui.custom<ApprovalChoice>(
-      (tui, theme, keybindings, done) => new PlanApprovalComponent(tui, theme, keybindings, done),
+      (tui, theme, keybindings, done) =>
+        new PlanApprovalComponent(tui, theme, keybindings, done, options),
     );
     return result ?? "stay";
   }
 
+  const title = options.savedPlanPath
+    ? `${APPROVAL_TITLE} (Saved: ${options.savedPlanPath})`
+    : APPROVAL_TITLE;
   const labels = APPROVAL_OPTIONS.map((option) => `${option.label} — ${option.description}`);
-  const picked = await ctx.ui.select(APPROVAL_TITLE, labels);
+  const picked = await ctx.ui.select(title, labels);
   if (!picked) {
     return "stay";
   }

@@ -38,11 +38,13 @@ test("PlanApprovalComponent renders exact Codex options and supports navigation/
     (choice) => {
       result = choice;
     },
+    { savedPlanPath: "~/.pi/agent/plans/2026-12-19_18-30-45-test.md" },
   );
 
   const lines = comp.render(100);
   const joined = lines.join("\n");
   assert.ok(joined.includes(APPROVAL_TITLE));
+  assert.ok(joined.includes("Saved: ~/.pi/agent/plans/2026-12-19_18-30-45-test.md"));
   assert.ok(joined.includes("Yes, implement this plan"));
   assert.ok(joined.includes("Yes, clear context and implement"));
   assert.ok(joined.includes("No, stay in Plan mode"));

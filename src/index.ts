@@ -8,6 +8,7 @@ import { promptPlanApproval } from "./approval-ui.ts";
 import { isValidPlanThinkingSetting, loadPlanConfig, savePlanConfig } from "./config.ts";
 import { createPlanEditorFactory } from "./editor.ts";
 import { extractProposedPlan, transformProposedPlanMarkdown } from "./plan-parser.ts";
+import { savePlanDocument, type SavedPlanDocument } from "./plan-store.ts";
 import {
   buildFreshImplementPrompt,
   DEFAULT_MODE_EXIT_PROMPT,
@@ -240,7 +241,7 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
 
       await ctx.waitForIdle();
       const parentSession = ctx.sessionManager.getSessionFile();
-      const kickoff = buildFreshImplementPrompt(handoff.planText);
+      const kickoff = buildFreshImplementPrompt(handoff.planText, handoff.planPath);
       const restoreThinkingLevel = handoff.restoreThinkingLevel;
 
       const result = await ctx.newSession({
@@ -412,7 +413,6 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
       activeCtx = ctx;
       if (event.aborted) return;
       if (state.mode !== "plan") return;
-      if (!ctx.hasUI) return;
       if (approvalPromptOpen) return;
 
       const latest = findLatestAssistantEntry(ctx.sessionManager.getBranch());
@@ -423,16 +423,36 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
       const extracted = extractProposedPlan(latest.text);
       if (!extracted) return;
 
+      let saved: SavedPlanDocument | undefined;
+      try {
+        saved = savePlanDocument({
+          planText: extracted.planText,
+          config: loadPlanConfig(getAgentDirArg()),
+          agentDir: getAgentDirArg(),
+          cwd: ctx.cwd,
+        });
+      } catch (error) {
+        if (ctx.hasUI) {
+          const message = error instanceof Error ? error.message : String(error);
+          ctx.ui.notify(`Failed to save plan file: ${message}`, "warning");
+        }
+      }
+
       state = {
         ...state,
         lastPromptedAssistantEntryId: latest.entryId,
+        ...(saved ? { lastSavedPlanPath: saved.filePath } : {}),
       };
       persistState();
+
+      if (!ctx.hasUI) return;
 
       approvalPromptOpen = true;
       let choice;
       try {
-        choice = await promptPlanApproval(ctx);
+        choice = await promptPlanApproval(ctx, {
+          savedPlanPath: saved?.displayPath,
+        });
       } finally {
         approvalPromptOpen = false;
       }
@@ -450,6 +470,7 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
             : undefined;
         pendingFreshHandoff = {
           planText: extracted.planText,
+          planPath: saved?.filePath,
           restoreThinkingLevel,
         };
         pi.sendUserMessage(`/plan ${INTERNAL_FRESH_IMPLEMENT_ARG}`, {

@@ -35,6 +35,9 @@ export function normalizePersistedState(data: unknown): PersistedPlanState | nul
   if (typeof raw.lastPromptedAssistantEntryId === "string" && raw.lastPromptedAssistantEntryId.length > 0) {
     state.lastPromptedAssistantEntryId = raw.lastPromptedAssistantEntryId;
   }
+  if (typeof raw.lastSavedPlanPath === "string" && raw.lastSavedPlanPath.length > 0) {
+    state.lastSavedPlanPath = raw.lastSavedPlanPath;
+  }
   return state;
 }
 
