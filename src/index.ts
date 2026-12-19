@@ -12,9 +12,9 @@ import { extractProposedPlan, transformProposedPlanMarkdown } from "./plan-parse
 import { savePlanDocument, type SavedPlanDocument } from "./plan-store.ts";
 import {
   buildFreshImplementPrompt,
-  DEFAULT_MODE_EXIT_PROMPT,
   IMPLEMENT_PLAN_MESSAGE,
-  PLAN_MODE_PROMPT,
+  loadDefaultModeExitPrompt,
+  loadPlanModePrompt,
 } from "./prompts.ts";
 import {
   createDefaultState,
@@ -398,9 +398,11 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
     pi.on("before_agent_start", (event, ctx) => {
       activeCtx = ctx;
       if (state.mode === "plan") {
-        event.systemPromptOptions.sections["collaboration_mode"] = PLAN_MODE_PROMPT;
+        event.systemPromptOptions.sections["collaboration_mode"] =
+          loadPlanModePrompt(getAgentDirArg());
       } else if (state.hasEnteredPlan) {
-        event.systemPromptOptions.sections["collaboration_mode"] = DEFAULT_MODE_EXIT_PROMPT;
+        event.systemPromptOptions.sections["collaboration_mode"] =
+          loadDefaultModeExitPrompt(getAgentDirArg());
       }
     });
 

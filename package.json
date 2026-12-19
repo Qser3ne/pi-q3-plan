@@ -15,6 +15,7 @@
   ],
   "files": [
     "src",
+    "prompts",
     "README.md"
   ],
   "pi": {

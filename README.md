@@ -55,6 +55,17 @@ pi -e ./pi-q3-plan
 - `planThinkingLevel`: Set to any supported level (for example `"high"`) to automatically switch thinking effort when entering Plan mode and restore the previous level when exiting. Defaults to `"inherit"`.
 - `planDir`: Optional directory for saved `.md` plan documents (supports `~/` and project-relative paths such as `.pi/plans`). Defaults to `~/.pi/agent/plans`. Each proposed plan is saved as `<YYYY-MM-DD_HH-mm-ss>-<slug>.md` without overwriting prior revisions.
 
+### Prompt Files
+
+Collaboration-mode prompts are stored as standalone Markdown files and loaded dynamically on each turn (edits take effect immediately without reloading):
+
+- Built-in defaults:
+  - `prompts/plan.md` — Plan mode prompt
+  - `prompts/default.md` — Default mode exit prompt
+- Optional user overrides (preserved across `pi update`):
+  - `~/.pi/agent/pi-q3-plan/plan.md`
+  - `~/.pi/agent/pi-q3-plan/default.md`
+
 ## Development
 
 ```bash
