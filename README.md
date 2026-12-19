@@ -1,0 +1,60 @@
+# pi-q3-plan
+
+Codex-faithful Plan Mode extension for [Pi](https://pi.dev).
+
+## Features
+
+- **`Shift+Tab`** toggles directly between **Default** and **Plan** mode (preserving typed editor text).
+- **`Shift+Up` / `Shift+Down`** steps the model thinking level up or down across supported levels.
+- **Zero runtime tool blocking**: Plan mode is purely collaboration-mode prompt-driven (`<collaboration_mode>` section diff), keeping tool schemas cache-stable and exploration unrestricted.
+- **Inline `<proposed_plan>` card rendering**: Displays `<proposed_plan>...</proposed_plan>` blocks cleanly as a framed **Proposed Plan** section in the transcript without altering stored messages or LLM context.
+- **Codex 3-choice approval sheet** (`Implement this plan?`):
+  1. `Yes, implement this plan` — Switch to Default and start coding in the current session
+  2. `Yes, clear context and implement` — Open a fresh session in Default mode with the approved plan
+  3. `No, stay in Plan mode` — Continue planning with the model
+- **Optional independent Plan thinking level** (`~/.pi/agent/pi-q3-plan.json`), automatically applied on entering Plan mode and restored on exit.
+
+## Installation
+
+> **Note:** Remove or disable other `/plan` extensions (such as `@narumitw/pi-plan-mode`) before enabling `pi-q3-plan` to avoid `/plan` command conflicts.
+
+Install via Pi:
+
+```bash
+pi install git:github.com/Qser3ne/pi-q3-plan
+```
+
+Or test locally without installing:
+
+```bash
+pi -e ./pi-q3-plan
+```
+
+## Usage
+
+| Action | Shortcut / Command |
+| --- | --- |
+| Toggle Plan / Default mode | `Shift+Tab` or `/plan` |
+| Enter Plan mode and send a prompt | `/plan <prompt>` |
+| Increase / decrease thinking level | `Shift+Up` / `Shift+Down` |
+| Configure Plan mode thinking level | `/plan thinking [inherit\|off\|minimal\|low\|medium\|high\|xhigh\|max]` |
+| Start new sessions in Plan mode | `pi --plan` |
+
+### Configuration
+
+`~/.pi/agent/pi-q3-plan.json`:
+
+```json
+{
+  "planThinkingLevel": "inherit"
+}
+```
+
+Set `"planThinkingLevel"` to any supported level (for example `"high"`) to automatically switch thinking effort when entering Plan mode and restore the previous level when exiting.
+
+## Development
+
+```bash
+npm run typecheck
+npm test
+```
