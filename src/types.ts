@@ -44,7 +44,6 @@ export interface PendingFreshHandoff {
 }
 
 export const STATE_ENTRY_TYPE = "pi-q3-plan:state";
-export const MODE_WIDGET_KEY = "pi-q3-plan:mode";
 export const CONFIG_FILENAME = "pi-q3-plan.json";
 export const DEFAULT_PLANS_SUBDIR = "plans";
 export const INTERNAL_FRESH_IMPLEMENT_ARG = "__implement_fresh";

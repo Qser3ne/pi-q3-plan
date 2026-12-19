@@ -3,10 +3,11 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { Text, type AutocompleteItem, type TUI } from "@earendil-works/pi-tui";
+import type { AutocompleteItem, TUI } from "@earendil-works/pi-tui";
 import { promptPlanApproval } from "./approval-ui.ts";
 import { isValidPlanThinkingSetting, loadPlanConfig, savePlanConfig } from "./config.ts";
 import { createPlanEditorFactory } from "./editor.ts";
+import { attachFooterPlanBadge, type FooterPlanBadgeHandle } from "./footer-badge.ts";
 import { extractProposedPlan, transformProposedPlanMarkdown } from "./plan-parser.ts";
 import { savePlanDocument, type SavedPlanDocument } from "./plan-store.ts";
 import {
@@ -28,7 +29,6 @@ import {
 } from "./thinking.ts";
 import {
   INTERNAL_FRESH_IMPLEMENT_ARG,
-  MODE_WIDGET_KEY,
   PLAN_THINKING_SETTINGS,
   STATE_ENTRY_TYPE,
   type PendingFreshHandoff,
@@ -45,6 +45,7 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
     let state: PersistedPlanState = createDefaultState();
     let activeCtx: ExtensionContext | undefined;
     let activeTui: TUI | undefined;
+    let footerBadge: FooterPlanBadgeHandle | undefined;
     let approvalPromptOpen = false;
     let pendingFreshHandoff: PendingFreshHandoff | undefined;
 
@@ -54,28 +55,8 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
       pi.appendEntry<PersistedPlanState>(STATE_ENTRY_TYPE, { ...state });
     }
 
-    function syncModeChrome(ctx: ExtensionContext | undefined): void {
-      if (!ctx || !ctx.hasUI) return;
-      if (state.mode === "plan") {
-        if (ctx.mode === "tui") {
-          ctx.ui.setWidget(
-            MODE_WIDGET_KEY,
-            (_tui, theme) =>
-              new Text(
-                `${theme.bold(theme.fg("accent", "Plan mode"))}${theme.fg("dim", " · Shift+Tab to cycle")}`,
-                0,
-                0,
-              ),
-            { placement: "belowEditor" },
-          );
-        } else {
-          ctx.ui.setWidget(MODE_WIDGET_KEY, ["Plan mode · Shift+Tab to cycle"], {
-            placement: "belowEditor",
-          });
-        }
-      } else {
-        ctx.ui.setWidget(MODE_WIDGET_KEY, undefined);
-      }
+    function syncModeChrome(_ctx: ExtensionContext | undefined): void {
+      footerBadge?.refresh();
       activeTui?.requestRender();
     }
 
@@ -344,6 +325,9 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
     });
 
     pi.on("session_start", (_event, ctx) => {
+      footerBadge?.dispose();
+      footerBadge = undefined;
+
       activeCtx = ctx;
       approvalPromptOpen = false;
       pendingFreshHandoff = undefined;
@@ -353,6 +337,13 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
 
       if (!reconstructed.hasPersistedEntry && pi.getFlag("plan") === true) {
         enterPlanMode(ctx, false);
+      }
+
+      if (ctx.hasUI) {
+        footerBadge = attachFooterPlanBadge(ctx, {
+          isPlanMode: () => state.mode === "plan",
+          getContext: () => activeCtx ?? ctx,
+        });
       }
 
       if (ctx.mode === "tui") {
@@ -390,12 +381,16 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
       syncModeChrome(ctx);
     });
 
-    pi.on("session_shutdown", (_event, ctx) => {
+    pi.on("model_select", (_event, ctx) => {
+      activeCtx = ctx;
+      syncModeChrome(ctx);
+    });
+
+    pi.on("session_shutdown", () => {
       pendingFreshHandoff = undefined;
       approvalPromptOpen = false;
-      if (ctx.hasUI) {
-        ctx.ui.setWidget(MODE_WIDGET_KEY, undefined);
-      }
+      footerBadge?.dispose();
+      footerBadge = undefined;
       activeCtx = undefined;
       activeTui = undefined;
     });

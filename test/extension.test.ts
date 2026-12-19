@@ -36,6 +36,7 @@ function createHarness(opts: HarnessOptions) {
   const sentUserMessages: Array<{ content: string; options?: Record<string, unknown> }> = [];
   const notifications: Array<{ message: string; type?: string }> = [];
   const widgets = new Map<string, unknown>();
+  const statuses = new Map<string, string>();
   const branch: SessionEntry[] = [...(opts.initialBranch ?? [])];
   let setActiveToolsCalls = 0;
   let thinkingLevel: ThinkingLevel = opts.initialThinking ?? "medium";
@@ -52,14 +53,46 @@ function createHarness(opts: HarnessOptions) {
     bold: (s: string) => s,
   };
 
+  const footerChild = {
+    render(width: number) {
+      const left = "~/app";
+      const right = `(google-ai-ultra) gemini-4-neon • ${thinkingLevel}`;
+      return [`${left}${" ".repeat(Math.max(2, width - left.length - right.length))}${right}`];
+    },
+    invalidate() {},
+  };
+  const footerContainer = {
+    children: [footerChild],
+    render(width: number) {
+      return this.children.flatMap((c) => c.render(width));
+    },
+    invalidate() {},
+  };
+  const fakeTui = {
+    children: [
+      { children: [], render: () => [], invalidate() {} },
+      footerContainer,
+    ],
+    requestRender() {},
+  } as unknown as TUI;
+
   const ui = {
     theme,
     notify(message: string, type?: string) {
       notifications.push({ message, type });
     },
+    setStatus(key: string, text: string | undefined) {
+      if (text === undefined) statuses.delete(key);
+      else statuses.set(key, text);
+    },
     setWidget(key: string, content: unknown) {
-      if (content === undefined) widgets.delete(key);
-      else widgets.set(key, content);
+      if (content === undefined) {
+        widgets.delete(key);
+      } else if (typeof content === "function") {
+        widgets.set(key, content(fakeTui, theme));
+      } else {
+        widgets.set(key, content);
+      }
     },
     getEditorComponent() {
       return editorFactory;
@@ -98,7 +131,12 @@ function createHarness(opts: HarnessOptions) {
   const ctx = {
     mode,
     hasUI: mode === "tui" || mode === "rpc",
-    model: opts.model ?? { reasoning: true, thinkingLevelMap: { xhigh: "xhigh", max: "max" } },
+    model: opts.model ?? {
+      provider: "google-ai-ultra",
+      id: "gemini-4-neon",
+      reasoning: true,
+      thinkingLevelMap: { xhigh: "xhigh", max: "max" },
+    },
     sessionManager,
     ui,
     async waitForIdle() {},
@@ -226,6 +264,8 @@ function createHarness(opts: HarnessOptions) {
     sentUserMessages,
     notifications,
     widgets,
+    statuses,
+    renderFooter: (width = 90) => footerContainer.render(width),
     branch,
     newSessionCalls,
     getThinkingLevel: () => thinkingLevel,
@@ -263,17 +303,19 @@ test("collaboration_mode section is omitted initially, injected in Plan mode, an
   await h.fire("before_agent_start", { systemPromptOptions: { sections: defaultSections } });
   assert.equal("collaboration_mode" in defaultSections, false);
 
-  // Enter Plan mode
+  // Enter Plan mode: footer shows (Plan mode) right before (provider) model, no widget left behind
   await h.runCommand("plan");
-  assert.equal(h.widgets.has("pi-q3-plan:mode"), true);
+  assert.equal(h.widgets.size, 0);
+  assert.ok(h.renderFooter()[0]!.endsWith("(Plan mode) (google-ai-ultra) gemini-4-neon • medium"));
 
   const planSections: Record<string, string> = {};
   await h.fire("before_agent_start", { systemPromptOptions: { sections: planSections } });
   assert.equal(planSections["collaboration_mode"], PLAN_MODE_PROMPT);
 
-  // Exit Plan mode back to Default -> explicit exit notice injected
+  // Exit Plan mode back to Default -> footer restores and explicit exit notice injected
   await h.runCommand("plan");
-  assert.equal(h.widgets.has("pi-q3-plan:mode"), false);
+  assert.equal(h.widgets.size, 0);
+  assert.equal(h.renderFooter()[0]!.includes("(Plan mode)"), false);
 
   const exitedSections: Record<string, string> = {};
   await h.fire("before_agent_start", { systemPromptOptions: { sections: exitedSections } });
@@ -317,7 +359,7 @@ test("agent_settled approval choice 'implement' exits Plan, restores thinking, a
 
   assert.equal(h.getApprovalPromptCount(), 1);
   assert.equal(h.getThinkingLevel(), "max");
-  assert.equal(h.widgets.has("pi-q3-plan:mode"), false);
+  assert.equal(h.renderFooter()[0]!.includes("(Plan mode)"), false);
   assert.deepEqual(h.sentUserMessages, [{ content: IMPLEMENT_PLAN_MESSAGE, options: undefined }]);
 
   // Re-firing agent_settled does not re-prompt
@@ -338,7 +380,7 @@ test("agent_settled approval choice 'implement-fresh' hands off to fresh Default
   });
   await h.fire("session_start", { reason: "startup" });
   // Started in Plan mode due to --plan flag
-  assert.equal(h.widgets.has("pi-q3-plan:mode"), true);
+  assert.ok(h.renderFooter()[0]!.includes("(Plan mode) (google-ai-ultra) gemini-4-neon • high"));
   assert.equal(h.getThinkingLevel(), "high");
 
   h.pushAssistantMessage("a2", "Summary\n\n<proposed_plan>\n# Fresh Plan\n- Step A\n</proposed_plan>");
@@ -409,7 +451,7 @@ test("agent_settled ignores aborted turns, non-stop turns, duplicate entries, an
 
   await h.fire("agent_settled", { aborted: false });
   assert.equal(h.getApprovalPromptCount(), 1);
-  assert.equal(h.widgets.has("pi-q3-plan:mode"), true);
+  assert.ok(h.renderFooter()[0]!.includes("(Plan mode) (google-ai-ultra) gemini-4-neon"));
   assert.deepEqual(h.sentUserMessages, []);
 
   // Same entry must not prompt again
@@ -437,7 +479,7 @@ test("session_tree and reload reconstruct persisted state; /plan thinking update
   });
 
   await h.fire("session_start", { reason: "resume" });
-  assert.equal(h.widgets.has("pi-q3-plan:mode"), true);
+  assert.ok(h.renderFooter()[0]!.includes("(Plan mode) (google-ai-ultra) gemini-4-neon"));
 
   await h.runCommand("plan", "thinking high");
   assert.equal(h.getThinkingLevel(), "high");
@@ -448,7 +490,7 @@ test("session_tree and reload reconstruct persisted state; /plan thinking update
   // Simulate navigating back to an empty branch via session_tree
   h.branch.length = 0;
   await h.fire("session_tree", {});
-  assert.equal(h.widgets.has("pi-q3-plan:mode"), false);
+  assert.equal(h.renderFooter()[0]!.includes("(Plan mode)"), false);
 
   await h.fire("session_shutdown", { reason: "quit" });
 });

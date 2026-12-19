@@ -4,7 +4,7 @@ Codex-faithful Plan Mode extension for [Pi](https://pi.dev).
 
 ## Features
 
-- **`Shift+Tab`** toggles directly between **Default** and **Plan** mode (preserving typed editor text).
+- **`Shift+Tab`** toggles directly between **Default** and **Plan** mode (preserving typed editor text) and displays `(Plan mode)` right before the model indicator in the footer, e.g. `(Plan mode) (google-ai-ultra) gemini-4-neon • high`.
 - **`Shift+Up` / `Shift+Down`** steps the model thinking level up or down across supported levels.
 - **Zero runtime tool blocking**: Plan mode is purely collaboration-mode prompt-driven (`<collaboration_mode>` section diff), keeping tool schemas cache-stable and exploration unrestricted.
 - **Inline `<proposed_plan>` card rendering**: Displays `<proposed_plan>...</proposed_plan>` blocks cleanly as a framed **Proposed Plan** section in the transcript without altering stored messages or LLM context.
