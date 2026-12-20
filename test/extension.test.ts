@@ -13,15 +13,26 @@ import type {
 import { KeybindingsManager, TUI_KEYBINDINGS, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 import { savePlanConfig } from "../src/config.ts";
 import { createPlanExtension } from "../src/index.ts";
-import { DEFAULT_MODE_EXIT_PROMPT, IMPLEMENT_PLAN_MESSAGE, PLAN_MODE_PROMPT } from "../src/prompts.ts";
-import { STATE_ENTRY_TYPE, type ApprovalChoice, type ThinkingLevel } from "../src/types.ts";
+import {
+  DEFAULT_MODE_EXIT_PROMPT,
+  IMPLEMENT_PLAN_MESSAGE,
+  PLAN_MODE_PROMPT,
+  wrapCollaborationModeMessage,
+} from "../src/prompts.ts";
+import { MODE_MESSAGE_TYPE, STATE_ENTRY_TYPE, type ApprovalChoice, type ThinkingLevel } from "../src/types.ts";
 
 interface HarnessOptions {
   agentDir: string;
   mode?: "tui" | "rpc" | "print";
   planFlag?: boolean;
   initialThinking?: ThinkingLevel;
-  model?: { reasoning?: boolean; thinkingLevelMap?: Record<string, unknown> };
+  model?: {
+    provider?: string;
+    id?: string;
+    reasoning?: boolean;
+    thinkingLevelMap?: Record<string, unknown>;
+    compat?: { supportsMidConvoSystemMessages?: boolean };
+  };
   approvalChoice?: ApprovalChoice;
   cancelNewSession?: boolean;
   initialBranch?: SessionEntry[];
@@ -226,9 +237,30 @@ function createHarness(opts: HarnessOptions) {
   ext(pi);
 
   async function fire(eventName: string, event: Record<string, unknown> = {}) {
+    let lastResult: any;
     for (const h of handlers.get(eventName) ?? []) {
-      await h(event, ctx);
+      const res = await h(event, ctx);
+      if (res !== undefined) lastResult = res;
+      if (eventName === "before_agent_start" && res && typeof res === "object" && "message" in res && res.message) {
+        const msg = res.message as {
+          customType: string;
+          content: unknown;
+          display: boolean;
+          details?: unknown;
+        };
+        branch.push({
+          type: "custom_message",
+          id: `cm-${branch.length + 1}`,
+          parentId: null,
+          timestamp: new Date().toISOString(),
+          customType: msg.customType,
+          content: msg.content,
+          display: msg.display,
+          details: msg.details,
+        } as unknown as SessionEntry);
+      }
     }
+    return lastResult;
   }
 
   async function runCommand(name: string, args = "") {
@@ -291,35 +323,132 @@ test("never blocks tools, never calls setActiveTools, and registers no LLM tools
   assert.equal(h.getSetActiveToolsCalls(), 0);
 });
 
-test("collaboration_mode section is omitted initially, injected in Plan mode, and patched on exit", async (t) => {
+test("collaboration_mode section is omitted initially, injected in Plan mode, and patched on exit for mid-convo-system models", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pi-q3-plan-ext-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
-  const h = createHarness({ agentDir: dir });
+  const h = createHarness({
+    agentDir: dir,
+    model: {
+      provider: "openai",
+      id: "gpt-5.3-codex",
+      reasoning: true,
+      compat: { supportsMidConvoSystemMessages: true },
+    },
+  });
   await h.fire("session_start", { reason: "startup" });
 
   // Untouched Default session: no collaboration_mode section injected
   const defaultSections: Record<string, string> = {};
-  await h.fire("before_agent_start", { systemPromptOptions: { sections: defaultSections } });
+  const defaultRes = await h.fire("before_agent_start", {
+    systemPromptOptions: { sections: defaultSections },
+  });
   assert.equal("collaboration_mode" in defaultSections, false);
+  assert.equal(defaultRes, undefined);
 
-  // Enter Plan mode: footer shows (Plan mode) right before (provider) model, no widget left behind
+  // Enter Plan mode: no widget left behind
   await h.runCommand("plan");
   assert.equal(h.widgets.size, 0);
-  assert.ok(h.renderFooter()[0]!.endsWith("(Plan mode) (google-ai-ultra) gemini-4-neon • medium"));
 
   const planSections: Record<string, string> = {};
-  await h.fire("before_agent_start", { systemPromptOptions: { sections: planSections } });
+  const planRes = await h.fire("before_agent_start", {
+    systemPromptOptions: { sections: planSections },
+  });
   assert.equal(planSections["collaboration_mode"], PLAN_MODE_PROMPT);
+  assert.equal(planRes, undefined);
 
-  // Exit Plan mode back to Default -> footer restores and explicit exit notice injected
+  // Exit Plan mode back to Default -> explicit exit notice injected
   await h.runCommand("plan");
   assert.equal(h.widgets.size, 0);
   assert.equal(h.renderFooter()[0]!.includes("(Plan mode)"), false);
 
   const exitedSections: Record<string, string> = {};
-  await h.fire("before_agent_start", { systemPromptOptions: { sections: exitedSections } });
+  const exitRes = await h.fire("before_agent_start", {
+    systemPromptOptions: { sections: exitedSections },
+  });
   assert.equal(exitedSections["collaboration_mode"], DEFAULT_MODE_EXIT_PROMPT);
+  assert.equal(exitRes, undefined);
+});
+
+test("models without mid-convo system messages (Gemini) inject hidden turn-level mode messages across Plan -> Default -> Plan and compaction", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-q3-plan-ext-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const h = createHarness({ agentDir: dir }); // default mock model is google-ai-ultra/gemini-4-neon (no supportsMidConvoSystemMessages)
+  await h.fire("session_start", { reason: "startup" });
+
+  // Untouched Default turn: neither section nor custom message
+  const s0: Record<string, string> = {};
+  assert.equal(await h.fire("before_agent_start", { systemPromptOptions: { sections: s0 } }), undefined);
+  assert.equal("collaboration_mode" in s0, false);
+
+  // 1) Enter Plan mode: footer shows badge, system section stays untouched (cache-preserving), hidden custom message delivered
+  await h.runCommand("plan");
+  assert.equal(h.widgets.size, 0);
+  assert.ok(h.renderFooter()[0]!.endsWith("(Plan mode) (google-ai-ultra) gemini-4-neon • medium"));
+
+  const s1: Record<string, string> = {};
+  const r1 = await h.fire("before_agent_start", { systemPromptOptions: { sections: s1 } });
+  assert.equal("collaboration_mode" in s1, false);
+  assert.deepEqual(r1, {
+    message: {
+      customType: MODE_MESSAGE_TYPE,
+      content: wrapCollaborationModeMessage(PLAN_MODE_PROMPT),
+      display: false,
+      details: { mode: "plan" },
+    },
+  });
+
+  // Follow-up turn while still in Plan mode: no duplicate injection
+  const r1Follow = await h.fire("before_agent_start", { systemPromptOptions: { sections: {} } });
+  assert.equal(r1Follow, undefined);
+
+  // 2) Exit Plan mode to execute: delivers hidden Default mode exit message at turn boundary
+  await h.runCommand("plan");
+  const r2 = await h.fire("before_agent_start", { systemPromptOptions: { sections: {} } });
+  assert.deepEqual(r2, {
+    message: {
+      customType: MODE_MESSAGE_TYPE,
+      content: wrapCollaborationModeMessage(DEFAULT_MODE_EXIT_PROMPT),
+      display: false,
+      details: { mode: "default" },
+    },
+  });
+
+  // Subsequent Default turns: zero extra messages
+  assert.equal(await h.fire("before_agent_start", { systemPromptOptions: { sections: {} } }), undefined);
+
+  // 3) Re-enter Plan mode in the SAME session after execution: injects fresh Plan mode message at the latest turn
+  await h.runCommand("plan");
+  const r3 = await h.fire("before_agent_start", { systemPromptOptions: { sections: {} } });
+  assert.deepEqual(r3, {
+    message: {
+      customType: MODE_MESSAGE_TYPE,
+      content: wrapCollaborationModeMessage(PLAN_MODE_PROMPT),
+      display: false,
+      details: { mode: "plan" },
+    },
+  });
+
+  // 4) After compaction while still in Plan mode: automatically re-injects Plan mode message
+  h.branch.push({
+    type: "compaction",
+    id: "cmp-1",
+    parentId: null,
+    timestamp: new Date().toISOString(),
+    summary: "Compacted",
+    firstKeptEntryId: "cmp-1",
+    tokensBefore: 50000,
+  } as unknown as SessionEntry);
+  const r4 = await h.fire("before_agent_start", { systemPromptOptions: { sections: {} } });
+  assert.deepEqual(r4, {
+    message: {
+      customType: MODE_MESSAGE_TYPE,
+      content: wrapCollaborationModeMessage(PLAN_MODE_PROMPT),
+      display: false,
+      details: { mode: "plan" },
+    },
+  });
 });
 
 test("Plan thinking level override applies on enter and restores on exit, and /plan <prompt> sends immediately", async (t) => {

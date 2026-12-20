@@ -1,7 +1,10 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
+  MODE_MESSAGE_TYPE,
   STATE_ENTRY_TYPE,
   THINKING_LEVELS,
+  type CollaborationMode,
+  type ModeMessageDetails,
   type PersistedPlanState,
   type ThinkingLevel,
 } from "./types.ts";
@@ -101,4 +104,48 @@ export function findLatestAssistantEntry(
     };
   }
   return null;
+}
+
+/**
+ * Whether the active model natively preserves mid-conversation `role: "system"` messages
+ * in place instead of collapsing them back into the leading system instruction.
+ */
+export function supportsMidConvoSystemMessages(model: unknown): boolean {
+  if (!model || typeof model !== "object") return false;
+  const compat = (model as { compat?: { supportsMidConvoSystemMessages?: unknown } }).compat;
+  return compat?.supportsMidConvoSystemMessages === true;
+}
+
+/**
+ * Determine the latest collaboration mode already delivered into verbatim model context
+ * since the most recent compaction boundary.
+ */
+export function findLatestDeliveredMode(
+  entries: readonly SessionEntry[],
+): CollaborationMode | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!entry) continue;
+
+    if (entry.type === "compaction") {
+      return undefined;
+    }
+
+    if (entry.type === "custom_message" && entry.customType === MODE_MESSAGE_TYPE) {
+      const details = entry.details as Partial<ModeMessageDetails> | undefined;
+      if (details?.mode === "plan" || details?.mode === "default") {
+        return details.mode;
+      }
+      continue;
+    }
+
+    if (entry.type === "message" && entry.message.role === "system") {
+      const sections = (entry.message as { sections?: Record<string, string | null> }).sections;
+      const section = sections?.collaboration_mode;
+      if (typeof section === "string") {
+        return section.includes("You are now in Default mode.") ? "default" : "plan";
+      }
+    }
+  }
+  return undefined;
 }

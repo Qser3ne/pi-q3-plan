@@ -15,11 +15,14 @@ import {
   IMPLEMENT_PLAN_MESSAGE,
   loadDefaultModeExitPrompt,
   loadPlanModePrompt,
+  wrapCollaborationModeMessage,
 } from "./prompts.ts";
 import {
   createDefaultState,
   findLatestAssistantEntry,
+  findLatestDeliveredMode,
   reconstructStateFromBranch,
+  supportsMidConvoSystemMessages,
 } from "./state.ts";
 import {
   clampThinkingLevel,
@@ -29,8 +32,10 @@ import {
 } from "./thinking.ts";
 import {
   INTERNAL_FRESH_IMPLEMENT_ARG,
+  MODE_MESSAGE_TYPE,
   PLAN_THINKING_SETTINGS,
   STATE_ENTRY_TYPE,
+  type ModeMessageDetails,
   type PendingFreshHandoff,
   type PersistedPlanState,
   type PlanThinkingSetting,
@@ -397,12 +402,44 @@ export function createPlanExtension(options: CreatePlanExtensionOptions = {}) {
 
     pi.on("before_agent_start", (event, ctx) => {
       activeCtx = ctx;
-      if (state.mode === "plan") {
-        event.systemPromptOptions.sections["collaboration_mode"] =
-          loadPlanModePrompt(getAgentDirArg());
-      } else if (state.hasEnteredPlan) {
-        event.systemPromptOptions.sections["collaboration_mode"] =
-          loadDefaultModeExitPrompt(getAgentDirArg());
+
+      // Models with native mid-conversation system message support (e.g. GPT-5/6, Claude 4.8+/5.x,
+      // Kimi K3) receive `<collaboration_mode>` in-place via Pi's structured system section diff.
+      if (supportsMidConvoSystemMessages(ctx.model)) {
+        if (state.mode === "plan") {
+          event.systemPromptOptions.sections["collaboration_mode"] =
+            loadPlanModePrompt(getAgentDirArg());
+        } else if (state.hasEnteredPlan) {
+          event.systemPromptOptions.sections["collaboration_mode"] =
+            loadDefaultModeExitPrompt(getAgentDirArg());
+        }
+        return;
+      }
+
+      // Models without mid-conversation system messages (such as Gemini) collapse later system
+      // patches back into Turn 0's systemInstruction, breaking both recency attention when
+      // re-entering Plan mode mid-session and prefix caching. Deliver mode transitions in-place
+      // as hidden turn-level custom messages right beside the current user turn instead.
+      const deliveredMode = findLatestDeliveredMode(ctx.sessionManager.getBranch());
+      if (state.mode === "plan" && deliveredMode !== "plan") {
+        return {
+          message: {
+            customType: MODE_MESSAGE_TYPE,
+            content: wrapCollaborationModeMessage(loadPlanModePrompt(getAgentDirArg())),
+            display: false,
+            details: { mode: "plan" } satisfies ModeMessageDetails,
+          },
+        };
+      }
+      if (state.mode === "default" && deliveredMode === "plan") {
+        return {
+          message: {
+            customType: MODE_MESSAGE_TYPE,
+            content: wrapCollaborationModeMessage(loadDefaultModeExitPrompt(getAgentDirArg())),
+            display: false,
+            details: { mode: "default" } satisfies ModeMessageDetails,
+          },
+        };
       }
     });
 

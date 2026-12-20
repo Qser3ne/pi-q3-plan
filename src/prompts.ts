@@ -58,3 +58,7 @@ export function buildFreshImplementPrompt(planText: string, planPath?: string): 
   }
   return `Implement the following approved plan:\n\n${body}`;
 }
+
+export function wrapCollaborationModeMessage(promptText: string): string {
+  return `<collaboration_mode>\n${promptText.trim()}\n</collaboration_mode>`;
+}
